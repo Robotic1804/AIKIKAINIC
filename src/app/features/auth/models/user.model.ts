@@ -16,6 +16,13 @@ export interface Usuario {
   role: UserRole;
   instructorId?: string;
   token?: string;
+  avatar?: {
+    url: string;
+    publicId?: string;
+  };
+  phone?: string;
+  bio?: string;
+  fechaRegistro?: Date;
 }
 
 export interface PerfilResponse {

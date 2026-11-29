@@ -181,23 +181,23 @@
                    [class.border-indigo-500]="event.type === EventType.SEMINAR"
                    [class.border-pink-500]="event.type === EventType.SPECIAL_EVENT">
                 
-                <!-- Botones de acción (siempre visible en móvil, hover en desktop) -->
+                <!-- Botones de acción (siempre visibles) -->
                 @if (canEditEvent(event)) {
-                  <div class="absolute top-1.5 sm:top-2 right-1.5 sm:right-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200 flex gap-1">
+                  <div class="absolute top-1.5 sm:top-2 right-1.5 sm:right-2 flex gap-1 z-10">
                     <button
                       (click)="openEditEventModal(event)"
-                      class="bg-blue-500 hover:bg-blue-600 text-white p-1 sm:p-1.5 rounded-md transition-colors touch-manipulation active:scale-95"
+                      class="bg-blue-500 hover:bg-blue-600 text-white p-1.5 sm:p-2 rounded-md transition-colors touch-manipulation active:scale-95 shadow-lg"
                       title="Editar">
-                      <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                       </svg>
                     </button>
                     <button
                       (click)="deleteEvent(event)"
-                      class="bg-red-500 hover:bg-red-600 text-white p-1 sm:p-1.5 rounded-md transition-colors touch-manipulation active:scale-95"
+                      class="bg-red-500 hover:bg-red-600 text-white p-1.5 sm:p-2 rounded-md transition-colors touch-manipulation active:scale-95 shadow-lg"
                       title="Eliminar">
-                      <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                       </svg>
@@ -628,6 +628,55 @@
               class="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-red-500 focus:outline-none transition-colors">
           </div>
         }
+
+        <!-- Imagen del Evento -->
+        <div class="border-t pt-4">
+          <label class="block text-sm font-semibold text-gray-700 mb-2">
+            Imagen del Evento (Opcional - se mostrará en la pantalla principal)
+          </label>
+
+          @if (featuredImagePreview) {
+            <div class="relative inline-block mb-3 w-full max-w-2xl">
+              <div class="relative bg-gray-100 rounded-lg border-2 border-gray-300 overflow-hidden">
+                <img
+                  [src]="featuredImagePreview"
+                  alt="Vista previa"
+                  class="w-full h-64 object-contain"
+                />
+                <!-- Overlay gradient para vista previa -->
+                <div class="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none"></div>
+              </div>
+              <button
+                type="button"
+                (click)="removeEventImage()"
+                class="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white p-2 rounded-full transition-colors shadow-lg z-10">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                  <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
+                </svg>
+              </button>
+            </div>
+          } @else {
+            <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center">
+              <svg class="w-12 h-12 mx-auto text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+              <label class="cursor-pointer">
+                <span class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg font-medium transition-colors inline-block">
+                  {{ isUploadingImage ? 'Subiendo...' : 'Seleccionar Imagen' }}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  (change)="onEventImageSelected($event)"
+                  [disabled]="isUploadingImage"
+                  class="hidden"
+                />
+              </label>
+              <p class="text-gray-500 text-sm mt-2">PNG, JPG, WEBP (máx. 5MB)</p>
+              <p class="text-gray-400 text-xs mt-1">Esta imagen aparecerá en la pantalla principal</p>
+            </div>
+          }
+        </div>
 
         <!-- Botones -->
         <div class="flex flex-col-reverse sm:flex-row gap-3 pt-4 border-t border-gray-200">

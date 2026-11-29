@@ -22,6 +22,7 @@ import { SanitizeUrlPipe } from '../../pipes/sanitize-url.pipe';
 import { HttpClient } from '@angular/common/http';
 import { NotificationService } from '../../services/notification.service';
 import { TIMING, VALIDATION } from '../../core/constants/app.constants';
+import { ImageService } from '../../services/image.service';
 
 // Nominatim Geocoding API Response Interface
 interface NominatimResult {
@@ -72,6 +73,7 @@ export class HorariosComponent implements OnInit, OnDestroy {
   private fb = inject(FormBuilder);
   private http = inject(HttpClient);
   private notificationService = inject(NotificationService);
+  private imageService = inject(ImageService);
 
   eventTypes = EVENT_TYPES_INFO;
 
@@ -79,6 +81,10 @@ export class HorariosComponent implements OnInit, OnDestroy {
   private geocodeTimeout: any = null;
   geocodingInProgress = false;
   coordinatesSet = false;
+
+  // Para gestionar la imagen del evento
+  featuredImagePreview: string | null = null;
+  isUploadingImage = false;
 
   constructor() {
     this.eventForm = this.fb.group({
@@ -227,6 +233,8 @@ export class HorariosComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (events) => {
+          console.log('🔄 [loadEvents] Total events loaded:', events.length);
+          console.log('🔄 [loadEvents] Events:', events);
           this.scheduleEvents = events;
         },
         error: () => {
@@ -316,7 +324,9 @@ export class HorariosComponent implements OnInit, OnDestroy {
   }
 
   getEventsForDay(dayIndex: number): ScheduleEvent[] {
-    return this.filteredEvents.filter((event) => event.dayOfWeek === dayIndex);
+    const events = this.filteredEvents.filter((event) => event.dayOfWeek === dayIndex);
+    console.log(`📅 [getEventsForDay] Day ${dayIndex}: ${events.length} events`);
+    return events;
   }
 
   getGroupedEventsForDay(dayIndex: number): any[] {
@@ -427,13 +437,18 @@ export class HorariosComponent implements OnInit, OnDestroy {
   }
 
   canEditEvent(event: ScheduleEvent): boolean {
-    return this.horariosService.canEditEvent(event);
+    console.log('🔵 [Component canEditEvent] Called for event:', event.title);
+    const result = this.horariosService.canEditEvent(event);
+    console.log('🔵 [Component canEditEvent] Result:', result);
+    return result;
   }
 
   openCreateEventModal(): void {
     this.editingEvent = null;
     this.coordinatesSet = false;
     this.geocodingInProgress = false;
+    this.featuredImagePreview = null;
+    this.isUploadingImage = false;
     this.eventForm.reset({
       type: 'adult_aikido',
       dayOfWeek: 1,
@@ -455,6 +470,9 @@ export class HorariosComponent implements OnInit, OnDestroy {
     const fullLocation = this.locations.find(
       (loc) => loc.id === event.locationId
     );
+
+    this.editingEvent = event;
+    this.featuredImagePreview = event.featuredImage?.url || null;
 
     this.eventForm.patchValue({
       title: event.title,
@@ -484,6 +502,43 @@ export class HorariosComponent implements OnInit, OnDestroy {
     this.showEditModal = false;
     this.editingEvent = null;
     this.eventForm.reset();
+    this.featuredImagePreview = null;
+  }
+
+  async onEventImageSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+
+    const file = input.files[0];
+
+    // Validar tipo y tamaño
+    if (!file.type.startsWith('image/')) {
+      this.notificationService.error('Por favor selecciona una imagen válida');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      this.notificationService.error('La imagen no puede exceder 5MB');
+      return;
+    }
+
+    this.isUploadingImage = true;
+
+    try {
+      const result = await this.imageService.uploadToCloudinary(file, 'event-images');
+      this.featuredImagePreview = result.url;
+      this.notificationService.success('Imagen del evento subida exitosamente');
+    } catch (error) {
+      this.notificationService.error('Error al subir la imagen');
+      console.error('Upload error:', error);
+    } finally {
+      this.isUploadingImage = false;
+    }
+  }
+
+  removeEventImage(): void {
+    this.featuredImagePreview = null;
+    this.notificationService.success('Imagen removida');
   }
 
   saveEvent(): void {
@@ -510,6 +565,13 @@ export class HorariosComponent implements OnInit, OnDestroy {
       ...formValue,
       instructor: this.currentUser?.name || '',
       instructorId: this.currentUser?.id || '',
+      featuredImage: this.featuredImagePreview
+        ? {
+            url: this.featuredImagePreview,
+            publicId: 'temp',
+            alt: formValue.title,
+          }
+        : undefined,
     };
 
     if (this.editingEvent?.id) {

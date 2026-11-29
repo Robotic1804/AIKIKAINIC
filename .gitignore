@@ -43,3 +43,7 @@ Thumbs.db
 # Env
 .env
 .vercel
+
+# claude
+.claude
+

@@ -50,15 +50,21 @@ export class NewsSidebarComponent implements OnInit, OnDestroy {
       params.category = this.category;
     }
 
+    console.log('🔍 [News Sidebar] Loading news with params:', params);
+
     this.newsService
       .getPublicNews(params)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (response) => {
+          console.log('✅ [News Sidebar] Received response:', response);
+          console.log('📰 [News Sidebar] News count:', response.news.length);
+          console.log('📋 [News Sidebar] News list:', response.news);
           this.newsList = response.news;
           this.isLoading = false;
         },
-        error: () => {
+        error: (error) => {
+          console.error('❌ [News Sidebar] Error loading news:', error);
           this.isLoading = false;
           // Silent fail - sidebar is not critical
         },

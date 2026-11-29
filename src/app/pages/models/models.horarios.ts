@@ -63,26 +63,31 @@ export interface DayHours {
 }
 
 export interface ScheduleEvent {
-  id: string; 
+  id: string;
   title: string;
   instructor: string;
   instructorId: string;
   type: EventTypes;
-  dayOfWeek: number; 
-  startTime: string; 
-  endTime: string; 
-  duration: number; 
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  duration: number;
   level?: string;
   locationId: string;
   location?: Location;
   maxCapacity: number;
   currentEnrollment: number;
   isRecurring: boolean;
-  specificDate?: string | null; 
+  specificDate?: string | null;
   isActive: boolean;
   notes?: string;
-  createdAt?: string; 
-  updatedAt?: string; 
+  featuredImage?: {
+    url: string;
+    publicId?: string;
+    alt?: string;
+  };
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 

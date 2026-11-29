@@ -250,6 +250,38 @@ export class AuthService {
       );
   }
 
+  /**
+   * Actualiza el perfil del usuario
+   * @param datos Datos del perfil a actualizar (name, phone, bio, avatar)
+   */
+  actualizarPerfil(datos: Partial<Usuario>): Observable<{ message: string; usuario: Usuario }> {
+    const headers = this.obtenerHeaders();
+    return this.http
+      .put<{ message: string; usuario: Usuario }>(`${this.API_URL}/perfil`, datos, { headers })
+      .pipe(
+        tap((respuesta) => {
+          const usuarioActual = this.usuarioActual.value;
+          if (!usuarioActual) return;
+
+          // Actualizar el usuario con los nuevos datos
+          const usuarioActualizado: Usuario = {
+            ...usuarioActual,
+            name: respuesta.usuario.name,
+            phone: respuesta.usuario.phone,
+            bio: respuesta.usuario.bio,
+            avatar: respuesta.usuario.avatar,
+          };
+
+          this.usuarioActual.next(usuarioActualizado);
+          this.guardarDatosUsuario(usuarioActualizado);
+        }),
+        catchError((error) => {
+          if (error.status === 401) this.cerrarSesion();
+          return throwError(() => error);
+        })
+      );
+  }
+
   verificarToken(token: string): Observable<boolean> {
     const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
     return this.http.get(`${this.API_URL}/perfil`, { headers }).pipe(

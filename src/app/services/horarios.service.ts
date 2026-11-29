@@ -19,14 +19,30 @@ export class HorariosService {
    */
   canEditEvent(event: ScheduleEvent): boolean {
     const user = this.authService.obtenerUsuarioActual();
-    if (!user) return false;
+    console.log('🔐 [canEditEvent] User:', user);
+    console.log('🔐 [canEditEvent] Event:', event);
 
-    if (user.role === 'webmaster') return true;
-
-    if (user.role === 'admin') {
-      return event.instructorId === user.id;
+    if (!user) {
+      console.log('❌ [canEditEvent] No user logged in');
+      return false;
     }
 
+    console.log('🔐 [canEditEvent] User role:', user.role);
+    console.log('🔐 [canEditEvent] User ID:', user.id);
+    console.log('🔐 [canEditEvent] Event instructorId:', event.instructorId);
+
+    if (user.role === 'webmaster') {
+      console.log('✅ [canEditEvent] User is webmaster - allowing edit');
+      return true;
+    }
+
+    if (user.role === 'admin') {
+      const canEdit = event.instructorId === user.id;
+      console.log(`${canEdit ? '✅' : '❌'} [canEditEvent] User is admin - canEdit: ${canEdit}`);
+      return canEdit;
+    }
+
+    console.log('❌ [canEditEvent] User role not authorized');
     return false;
   }
 
