@@ -16,6 +16,7 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from 'src/app/features/auth/services/auth.service';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -355,8 +356,31 @@ export class LoginModalComponent {
   }
 
   private extraerMensajeError(error: unknown): string {
-    if (error instanceof Error) {
-      return error.message || 'Error desconocido';
+    if (error instanceof HttpErrorResponse) {
+      // Sin conexión o el servidor está arrancando (Render en reposo)
+      if (error.status === 0) {
+        return 'No se pudo conectar con el servidor. Inténtalo de nuevo en unos segundos.';
+      }
+
+      // El rate limiter responde con texto plano
+      if (typeof error.error === 'string' && error.error.trim()) {
+        return error.error;
+      }
+
+      // El backend usa tanto `mensaje` como `message`
+      const cuerpo = error.error as { mensaje?: unknown; message?: unknown } | null;
+      const mensaje = cuerpo?.mensaje ?? cuerpo?.message;
+      if (typeof mensaje === 'string' && mensaje.trim()) {
+        return mensaje;
+      }
+
+      if (error.status >= 500) {
+        return 'Error del servidor. Inténtalo más tarde.';
+      }
+    }
+
+    if (error instanceof Error && error.message) {
+      return error.message;
     }
 
     if (typeof error === 'string') {
