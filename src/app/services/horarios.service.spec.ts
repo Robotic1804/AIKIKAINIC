@@ -41,7 +41,8 @@ describe('HorariosService', () => {
     token: 'token',
   };
 
-  const mockEvent: ScheduleEvent = {
+  // Mock con forma del backend (_id); se castea porque el modelo del front usa id
+  const mockEvent = {
     _id: 'event-1',
     title: 'Aikido Training',
     instructorId: 'instructor-1',
@@ -53,9 +54,9 @@ describe('HorariosService', () => {
     day: 'Monday',
     description: 'Beginner class',
     color: '#3B82F6',
-  };
+  } as unknown as ScheduleEvent & { _id?: string };
 
-  const mockLocation: Location = {
+  const mockLocation = {
     _id: 'loc-1',
     name: 'Tokyo Dojo',
     address: '123 Aikido Street',
@@ -64,7 +65,7 @@ describe('HorariosService', () => {
       lng: 139.6503,
     },
     capacity: 30,
-  };
+  } as unknown as Location & { _id?: string };
 
   beforeEach(() => {
     const authSpy = jasmine.createSpyObj('AuthService', [
@@ -145,7 +146,7 @@ describe('HorariosService', () => {
       service.getEventById(eventId).subscribe({
         next: (event) => {
           expect(event).toEqual(mockEvent);
-          expect(event._id).toBe(eventId);
+          expect((event as { _id?: string })._id).toBe(eventId);
           done();
         },
       });
@@ -180,7 +181,7 @@ describe('HorariosService', () => {
       service.createEvent(newEvent as any).subscribe({
         next: (event) => {
           expect(event).toEqual(mockEvent);
-          expect(event._id).toBe('event-1');
+          expect((event as { _id?: string })._id).toBe('event-1');
           done();
         },
       });

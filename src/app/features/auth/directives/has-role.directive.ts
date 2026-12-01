@@ -32,17 +32,21 @@ export class HasRoleDirective implements OnInit, OnDestroy {
     this.subscription?.unsubscribe();
   }
 
-  private updateView(usuario: { rol?: string } | null): void {
+  private hasView = false;
+
+  private updateView(usuario: { role?: string } | null): void {
     const rolesPermitidos = Array.isArray(this.appHasRole)
       ? this.appHasRole
       : [this.appHasRole];
 
-    if (usuario && usuario.rol && rolesPermitidos.includes(usuario.rol)) {
-      // Mostrar el elemento
+    const permitido = !!usuario?.role && rolesPermitidos.includes(usuario.role);
+
+    if (permitido && !this.hasView) {
       this.viewContainer.createEmbeddedView(this.templateRef);
-    } else {
-      // Ocultar el elemento
+      this.hasView = true;
+    } else if (!permitido && this.hasView) {
       this.viewContainer.clear();
+      this.hasView = false;
     }
   }
 }
