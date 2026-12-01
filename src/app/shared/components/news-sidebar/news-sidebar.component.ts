@@ -1,6 +1,6 @@
 // shared/components/news-sidebar/news-sidebar.component.ts
 import { Component, OnInit, OnDestroy, Input, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { RouterModule } from '@angular/router';
 import { Subject, takeUntil } from 'rxjs';
 import { NewsService } from '../../../services/news.service';
@@ -10,7 +10,7 @@ import { News } from '../../../models/news.model';
 @Component({
   selector: 'app-news-sidebar',
   standalone: true,
-  imports: [CommonModule, RouterModule, NewsCardComponent],
+  imports: [RouterModule, NewsCardComponent],
   templateUrl: './news-sidebar.component.html',
   styleUrls: ['./news-sidebar.component.css'],
 })

@@ -1,6 +1,6 @@
 // horarios.component.ts
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import {
   FormsModule,
   ReactiveFormsModule,
@@ -39,7 +39,7 @@ interface NominatimResult {
 @Component({
   selector: 'app-horarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, SanitizeUrlPipe],
+  imports: [FormsModule, ReactiveFormsModule, SanitizeUrlPipe],
   templateUrl: './horarios.component.html',
   styleUrls: ['./horarios.component.css'],
 })

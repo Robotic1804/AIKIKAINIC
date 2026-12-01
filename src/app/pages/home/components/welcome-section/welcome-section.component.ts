@@ -1,10 +1,10 @@
 import { Component, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 
 @Component({
   selector: 'app-welcome-section',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   templateUrl: './welcome-section.component.html',
   styleUrls: ['./welcome-section.component.css'],
 })

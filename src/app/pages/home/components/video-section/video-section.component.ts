@@ -1,11 +1,11 @@
 import { Component, signal, ViewChild, ElementRef, AfterViewInit, OnDestroy, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { ImageService } from '../../../../services/image.service';
 
 @Component({
   selector: 'app-video-section',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   templateUrl: './video-section.component.html',
   styleUrls: ['./video-section.component.css'],
 })

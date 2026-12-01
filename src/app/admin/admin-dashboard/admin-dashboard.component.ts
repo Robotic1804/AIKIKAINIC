@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { RouterModule, Router } from '@angular/router';
 import { AuthService } from 'src/app/features/auth/services/auth.service';
 import { AdminProfileComponent } from '../admin-profile/admin-profile.component';
@@ -7,7 +7,7 @@ import { AdminProfileComponent } from '../admin-profile/admin-profile.component'
 @Component({
   selector: 'app-admin-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, AdminProfileComponent],
+  imports: [RouterModule, AdminProfileComponent],
   templateUrl: './admin-dashboard.component.html',
 })
 export class AdminDashboardComponent {

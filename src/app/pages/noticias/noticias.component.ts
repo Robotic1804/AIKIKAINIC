@@ -1,6 +1,6 @@
 // pages/noticias/noticias.component.ts
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { FormsModule } from '@angular/forms';
 import { Subject, takeUntil } from 'rxjs';
 import { NewsService } from '../../services/news.service';
@@ -17,7 +17,7 @@ import { AuthService } from '../../features/auth/services/auth.service';
 @Component({
   selector: 'app-noticias',
   standalone: true,
-  imports: [CommonModule, FormsModule, NewsCardComponent],
+  imports: [FormsModule, NewsCardComponent],
   templateUrl: './noticias.component.html',
   styleUrls: ['./noticias.component.css'],
 })

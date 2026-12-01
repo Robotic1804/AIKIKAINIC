@@ -1,12 +1,12 @@
 // verificar-email.component.ts
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CommonModule } from '@angular/common';
+
 import { AuthService } from '../services/auth.service';
 
 @Component({
   selector: 'app-verificar-email',
-  imports: [CommonModule, RouterLink],
+  imports: [RouterLink],
   templateUrl: './verificar-email.component.html',
   styleUrl: './verificar-email.component.css',
 })
