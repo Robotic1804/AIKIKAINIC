@@ -6,10 +6,8 @@ import {
 import { Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { Usuario, UserRole } from '../models/user.model';
-import {
-  LoginCredenciales,
-  RegistroCredenciales,
-} from '../models/login.request.model';
+import { LoginCredenciales } from '../models/login.request.model';
+import { RegistroCredenciales } from '../models/register-request-model';
 import { RespuestaAuth } from '../models/auth.response.model';
 import { environment } from '../../../../environments/environment';
 
@@ -34,7 +32,7 @@ describe('AuthService', () => {
     token: 'mock-token',
     refreshToken: 'mock-refresh-token',
     usuario: mockUsuario,
-    message: 'Success',
+    mensaje: 'Success',
   };
 
   beforeEach(() => {
@@ -77,7 +75,6 @@ describe('AuthService', () => {
         name: 'Test User',
         email: 'test@example.com',
         password: 'password123',
-        age: 25,
       };
 
       service.registrar(datos).subscribe({
@@ -101,26 +98,20 @@ describe('AuthService', () => {
       req.flush(mockAuthResponse);
     });
 
-    it('should set cargando to true then false', (done) => {
+    it('should set cargando to true then false', () => {
       const datos: RegistroCredenciales = {
         name: 'Test',
         email: 'test@test.com',
         password: 'pass',
-        age: 20,
       };
       const cargandoValues: boolean[] = [];
 
       service.cargando$.subscribe((value) => cargandoValues.push(value));
-
-      service.registrar(datos).subscribe({
-        next: () => {
-          expect(cargandoValues).toContain(true);
-          expect(cargandoValues[cargandoValues.length - 1]).toBe(false);
-          done();
-        },
-      });
+      service.registrar(datos).subscribe();
 
       httpMock.expectOne(`${API_URL}/registro`).flush(mockAuthResponse);
+
+      expect(cargandoValues).toEqual([false, true, false]);
     });
 
     it('should handle registration error', (done) => {
@@ -128,7 +119,6 @@ describe('AuthService', () => {
         name: 'Test',
         email: 'test@test.com',
         password: 'pass',
-        age: 20,
       };
       const errorResponse = { message: 'Email already exists' };
 
@@ -214,7 +204,8 @@ describe('AuthService', () => {
       const token = 'verification-token';
       const response = {
         ...mockAuthResponse,
-        message: 'Email verified successfully',
+        mensaje: 'Email verified successfully',
+        usuario: mockUsuario,
       };
 
       service.verificarEmail(token).subscribe({
@@ -308,7 +299,7 @@ describe('AuthService', () => {
   describe('verificarTokenReset', () => {
     it('should verify reset token', (done) => {
       const token = 'reset-token';
-      const response = { valido: true, message: 'Token is valid' };
+      const response = { success: true, message: 'Token is valid' };
 
       service.verificarTokenReset(token).subscribe({
         next: (res) => {
@@ -361,29 +352,26 @@ describe('AuthService', () => {
   });
 
   describe('cerrarSesion', () => {
-    it('should clear localStorage and navigate to inicio', () => {
+    it('should clear localStorage and navigate to home', () => {
       service.cerrarSesion();
 
       expect(localStorage.removeItem).toHaveBeenCalledWith('auth_token');
       expect(localStorage.removeItem).toHaveBeenCalledWith('user_data');
       expect(localStorage.removeItem).toHaveBeenCalledWith('refresh_token');
-      expect(routerSpy.navigate).toHaveBeenCalledWith(['/inicio']);
+      expect(routerSpy.navigate).toHaveBeenCalledWith(['/']);
     });
 
-    it('should set usuarioActual to null', (done) => {
-      service.usuarioActual$.subscribe((usuario) => {
-        if (usuario === null) {
-          expect(usuario).toBeNull();
-          done();
-        }
-      });
+    it('should set usuarioActual to null', () => {
+      service['usuarioActual'].next(mockUsuario);
 
       service.cerrarSesion();
+
+      expect(service.obtenerUsuarioActual()).toBeNull();
     });
   });
 
   describe('obtenerPerfil', () => {
-    it('should get user profile and update current user', (done) => {
+    it('should get user profile from /auth/perfil and update current user', (done) => {
       const mockPerfil = {
         _id: '123',
         name: 'Updated User',
@@ -391,75 +379,60 @@ describe('AuthService', () => {
         role: 'user' as UserRole,
       };
 
-      (localStorage.getItem as jasmine.Spy).and.returnValue('mock-token');
-
       service['usuarioActual'].next(mockUsuario);
 
       service.obtenerPerfil().subscribe({
         next: (perfil) => {
           expect(perfil).toEqual(mockPerfil);
-          const updatedUser = service.obtenerUsuarioActual();
-          expect(updatedUser?.name).toBe('Updated User');
-          done();
-        },
-      });
-
-      const req = httpMock.expectOne(`${API_URL}/auth/perfil`);
-      expect(req.request.method).toBe('GET');
-      expect(req.request.headers.get('Authorization')).toBe(
-        'Bearer mock-token'
-      );
-      req.flush(mockPerfil);
-    });
-
-    it('should call cerrarSesion on 401 error', (done) => {
-      spyOn(service, 'cerrarSesion');
-      (localStorage.getItem as jasmine.Spy).and.returnValue('mock-token');
-
-      service.obtenerPerfil().subscribe({
-        error: () => {
-          expect(service.cerrarSesion).toHaveBeenCalled();
-          done();
-        },
-      });
-
-      httpMock
-        .expectOne(`${API_URL}/auth/perfil`)
-        .flush({}, { status: 401, statusText: 'Unauthorized' });
-    });
-  });
-
-  describe('verificarToken', () => {
-    it('should return true for valid token', (done) => {
-      const token = 'valid-token';
-
-      service.verificarToken(token).subscribe({
-        next: (isValid) => {
-          expect(isValid).toBe(true);
+          expect(service.obtenerUsuarioActual()?.name).toBe('Updated User');
           done();
         },
       });
 
       const req = httpMock.expectOne(`${API_URL}/perfil`);
-      expect(req.request.headers.get('Authorization')).toBe(
-        `Bearer ${token}`
-      );
-      req.flush({});
+      expect(req.request.method).toBe('GET');
+      req.flush(mockPerfil);
     });
 
-    it('should return false for invalid token', (done) => {
-      const token = 'invalid-token';
-
-      service.verificarToken(token).subscribe({
-        next: (isValid) => {
-          expect(isValid).toBe(false);
+    it('should propagate errors (401 handling lives in the interceptor)', (done) => {
+      service.obtenerPerfil().subscribe({
+        error: (error) => {
+          expect(error.status).toBe(500);
           done();
         },
       });
 
       httpMock
         .expectOne(`${API_URL}/perfil`)
-        .flush({}, { status: 401, statusText: 'Unauthorized' });
+        .flush({}, { status: 500, statusText: 'Server Error' });
+    });
+  });
+
+  describe('actualizarPerfil', () => {
+    it('should use PATCH /auth/perfil', () => {
+      service.actualizarPerfil({ name: 'Nuevo' }).subscribe();
+
+      const req = httpMock.expectOne(`${API_URL}/perfil`);
+      expect(req.request.method).toBe('PATCH');
+      req.flush({ message: 'ok', usuario: { ...mockUsuario, name: 'Nuevo' } });
+    });
+  });
+
+  describe('canjearCodigoVerificacion', () => {
+    it('should exchange the one-time code for a full session', (done) => {
+      service.canjearCodigoVerificacion('codigo-123').subscribe({
+        next: () => {
+          expect(localStorage.setItem).toHaveBeenCalledWith('auth_token', 'access');
+          expect(localStorage.setItem).toHaveBeenCalledWith('refresh_token', 'refresh');
+          expect(service.obtenerUsuarioActual()?.id).toBe(mockUsuario.id);
+          done();
+        },
+      });
+
+      const req = httpMock.expectOne(`${API_URL}/canjear-codigo`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ codigo: 'codigo-123' });
+      req.flush({ token: 'access', refreshToken: 'refresh', usuario: mockUsuario });
     });
   });
 
@@ -668,36 +641,44 @@ describe('AuthService', () => {
   });
 
   describe('refrescarToken', () => {
-    it('should refresh token and save new token', (done) => {
-      const refreshToken = 'refresh-token';
-      const newToken = 'new-access-token';
-      (localStorage.getItem as jasmine.Spy).and.returnValue(refreshToken);
+    it('should rotate tokens via /auth/refresh-token and store both', (done) => {
+      (localStorage.getItem as jasmine.Spy).and.returnValue('refresh-token');
 
       service.refrescarToken().subscribe({
-        next: (response) => {
-          expect(response.token).toBe(newToken);
-          expect(localStorage.setItem).toHaveBeenCalledWith(
-            'auth_token',
-            newToken
-          );
+        next: (token) => {
+          expect(token).toBe('new-access');
+          expect(localStorage.setItem).toHaveBeenCalledWith('auth_token', 'new-access');
+          expect(localStorage.setItem).toHaveBeenCalledWith('refresh_token', 'new-refresh');
           done();
         },
       });
 
-      const req = httpMock.expectOne(`${API_URL}/auth/refresh-token`);
+      const req = httpMock.expectOne(`${API_URL}/refresh-token`);
       expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual({ refreshToken });
-      req.flush({ token: newToken });
+      expect(req.request.body).toEqual({ refreshToken: 'refresh-token' });
+      req.flush({ token: 'new-access', refreshToken: 'new-refresh', usuario: mockUsuario });
     });
 
-    it('should call cerrarSesion and return error when no refresh token', (done) => {
+    it('should share a single request between concurrent callers', () => {
+      (localStorage.getItem as jasmine.Spy).and.returnValue('refresh-token');
+      const resultados: string[] = [];
+
+      service.refrescarToken().subscribe((t) => resultados.push(t));
+      service.refrescarToken().subscribe((t) => resultados.push(t));
+
+      httpMock
+        .expectOne(`${API_URL}/refresh-token`)
+        .flush({ token: 'new-access', refreshToken: 'new-refresh', usuario: mockUsuario });
+
+      expect(resultados).toEqual(['new-access', 'new-access']);
+    });
+
+    it('should error when there is no refresh token', (done) => {
       (localStorage.getItem as jasmine.Spy).and.returnValue(null);
-      spyOn(service, 'cerrarSesion');
 
       service.refrescarToken().subscribe({
         error: (error) => {
-          expect(service.cerrarSesion).toHaveBeenCalled();
-          expect(error.message).toBe('No refresh token');
+          expect(error.message).toBe('No hay refresh token');
           done();
         },
       });

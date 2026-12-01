@@ -1,8 +1,8 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
-import { Usuario } from '../models/user.model';
 import { NotificationService } from '../../../services/notification.service';
+import { ModalService } from '../../../services/modal.service';
 
 @Component({
   selector: 'app-email-verificado',
@@ -14,54 +14,47 @@ export class EmailVerificadoComponent implements OnInit {
   private router = inject(Router);
   private authService = inject(AuthService);
   private notificationService = inject(NotificationService);
+  private modalService = inject(ModalService);
 
   mensaje = signal('Verificando tu email...');
   cargando = signal(true);
+  exito = signal(false);
 
   ngOnInit(): void {
-    this.verificarToken();
-  }
+    const codigo = this.route.snapshot.queryParamMap.get('codigo');
 
-  private async verificarToken(): Promise<void> {
-    const token = this.route.snapshot.queryParamMap.get('token');
-    const email = this.route.snapshot.queryParamMap.get('email');
+    // Quita el código de la URL (historial / capturas de pantalla)
+    this.router.navigate([], { queryParams: {}, replaceUrl: true });
 
-    if (!token || !email) {
-      this.mensaje.set('Token o email no proporcionados.');
-      this.cargando.set(false);
-      this.notificationService.error('Token o email no proporcionados');
+    if (!codigo) {
+      this.fallar('El enlace no es válido. Inicia sesión manualmente.');
       return;
     }
 
-    try {
-      // Create temporary user object with basic data
-      const usuarioTemporal: Usuario = {
-        id: '',
-        name: '',
-        email: email,
-        role: 'user',
-      };
+    this.authService.canjearCodigoVerificacion(codigo).subscribe({
+      next: (sesion) => {
+        this.exito.set(true);
+        this.cargando.set(false);
+        this.mensaje.set(
+          `¡Email verificado, ${sesion.usuario.name}! Iniciando sesión...`
+        );
+        this.notificationService.success('¡Bienvenido a Aikikainic!');
+        setTimeout(() => this.router.navigate(['/']), 2000);
+      },
+      error: () =>
+        this.fallar(
+          'Tu email ya está verificado, pero el enlace de inicio de sesión expiró. Inicia sesión manualmente.'
+        ),
+    });
+  }
 
-      // Use proper AuthService method instead of direct localStorage access
-      this.authService.guardarSesionDesdeVerificacion(token, usuarioTemporal);
-
-      this.notificationService.success('¡Email verificado! Token guardado correctamente.');
-      this.mensaje.set('¡Email verificado exitosamente! Iniciando sesión...');
-
-      setTimeout(() => {
-        // Redirect to home or dashboard
-        this.router.navigate(['/']);
-      }, 2000);
-    } catch (error: any) {
-      const errorMessage = error?.error?.message || 'Error al verificar el token. Por favor, inicia sesión manualmente.';
-      this.notificationService.error(errorMessage);
-      this.mensaje.set(errorMessage);
-
-      setTimeout(() => {
-        this.router.navigate(['/login']);
-      }, 3000);
-    } finally {
-      this.cargando.set(false);
-    }
+  private fallar(mensaje: string): void {
+    this.exito.set(false);
+    this.cargando.set(false);
+    this.mensaje.set(mensaje);
+    setTimeout(() => {
+      this.router.navigate(['/']);
+      this.modalService.abrirLoginModal();
+    }, 3000);
   }
 }

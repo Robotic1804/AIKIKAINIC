@@ -19,6 +19,10 @@ export interface ListaAdminsResponse {
   limitAlcanzado: boolean;
 }
 
-export interface RefreshTokenResponse {
+/** Respuesta de /auth/refresh-token y /auth/canjear-codigo */
+export interface RespuestaSesion {
+  mensaje?: string;
   token: string;
+  refreshToken: string;
+  usuario: Usuario;
 }

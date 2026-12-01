@@ -1,65 +1,52 @@
 // src/app/features/auth/interceptors/auth.interceptor.ts
 import { inject } from '@angular/core';
-import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
-import { throwError} from 'rxjs';
-import { catchError, switchMap } from 'rxjs/operators';
-import { Router } from '@angular/router';
-import { AuthService } from '../services/auth.service';
+import {
+  HttpErrorResponse,
+  HttpInterceptorFn,
+  HttpRequest,
+} from '@angular/common/http';
+import { catchError, switchMap, throwError } from 'rxjs';
+import { AuthService, SKIP_AUTH } from '../services/auth.service';
+import { environment } from '../../../../environments/environment';
 
+const conToken = <T>(req: HttpRequest<T>, token: string | null) =>
+  token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
+
+/**
+ * - Agrega el access token SOLO a peticiones hacia nuestra API (nunca a
+ *   terceros como Cloudinary).
+ * - Ante un 401, refresca el token una sola vez (compartido entre peticiones
+ *   simultáneas) y reintenta. Si el refresh falla, cierra la sesión avisando.
+ */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const authService = inject(AuthService);
-  const router = inject(Router);
-
-  // Clona la solicitud original
-  let authReq = req;
-
-  // Obtiene el token
-  const token = authService.obtenerToken();
-
-  if (token) {
-    authReq = req.clone({
-      setHeaders: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+  if (!req.url.startsWith(environment.apiUrl) || req.context.get(SKIP_AUTH)) {
+    return next(req);
   }
 
-  // Envía la solicitud
-  return next(authReq).pipe(
-    catchError((error: HttpErrorResponse) => {
-      // Si el token expiró (401), intenta refrescarlo
-      if (error.status === 401 && !req.url.includes('/auth/refresh-token')) {
-        return authService.refrescarToken().pipe(
-          switchMap((refreshResponse: { token: string }) => {
-            if (refreshResponse?.token) {
-              // Use AuthService method instead of direct localStorage access
-              authService.actualizarToken(refreshResponse.token);
+  const authService = inject(AuthService);
+  const token = authService.obtenerToken();
 
-              // Reintenta la solicitud original con el nuevo token
-              const newReq = req.clone({
-                setHeaders: {
-                  Authorization: `Bearer ${refreshResponse.token}`,
-                },
-              });
-              return next(newReq);
-            }
+  return next(conToken(req, token)).pipe(
+    catchError((error: unknown) => {
+      const esTokenExpirado =
+        error instanceof HttpErrorResponse && error.status === 401 && !!token;
 
-            // Si no se pudo refrescar, cierra sesión
-            authService.cerrarSesion();
-            router.navigate(['/login']);
-            return throwError(() => error);
-          }),
-          catchError(() => {
-            // Si el refresh falla, cierra sesión
-            authService.cerrarSesion();
-            router.navigate(['/login']);
-            return throwError(() => error);
-          })
-        );
+      if (!esTokenExpirado) {
+        return throwError(() => error);
       }
 
-      // Para otros errores (403, etc.), solo propaga el error
-      return throwError(() => error);
+      if (!authService.tieneRefreshToken()) {
+        authService.expirarSesion();
+        return throwError(() => error);
+      }
+
+      return authService.refrescarToken().pipe(
+        catchError(() => {
+          authService.expirarSesion();
+          return throwError(() => error);
+        }),
+        switchMap((nuevoToken) => next(conToken(req, nuevoToken)))
+      );
     })
   );
 };

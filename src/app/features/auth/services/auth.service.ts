@@ -1,26 +1,38 @@
 // src/app/features/auth/services/auth.service.ts
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, BehaviorSubject, throwError, of } from 'rxjs';
-import { tap, catchError, map } from 'rxjs/operators';
+import { HttpClient, HttpContext, HttpContextToken } from '@angular/common/http';
+import { Observable, BehaviorSubject, throwError } from 'rxjs';
+import { tap, map, finalize, shareReplay } from 'rxjs/operators';
 import { Router } from '@angular/router';
-import { Usuario, UserRole, PerfilResponse, UsuarioLista, CrearAdminResponse } from '../models/user.model';
 import {
-  RespuestaAuth,
-} from '../models/auth.response.model';
+  Usuario,
+  UserRole,
+  PerfilResponse,
+  UsuarioLista,
+  CrearAdminResponse,
+} from '../models/user.model';
+import { RespuestaAuth, RespuestaSesion } from '../models/auth.response.model';
 import { LoginCredenciales } from '../models/login.request.model';
 import { RegistroCredenciales } from '../models/register-request-model';
 import {
-  RespuestaVerificacion,
   RespuestaReenvio,
   RespuestaSolicitudReset,
   RespuestaVerificacionToken,
   RespuestaResetPassword,
   SolicitudResetPassword,
   DatosResetPassword,
-  VerificacionConLoginResponse
+  VerificacionConLoginResponse,
 } from '../models/email.model';
 import { environment } from '../../../../environments/environment';
+import { ModalService } from '../../../services/modal.service';
+import { NotificationService } from '../../../services/notification.service';
+
+/**
+ * Marca una petición para que el interceptor NO le agregue token ni intente
+ * refrescar (login, refresh, logout…).
+ */
+export const SKIP_AUTH = new HttpContextToken<boolean>(() => false);
+const sinAuth = () => ({ context: new HttpContext().set(SKIP_AUTH, true) });
 
 @Injectable({
   providedIn: 'root',
@@ -32,263 +44,241 @@ export class AuthService {
   private readonly USER_KEY = 'user_data';
   private readonly REFRESH_TOKEN_KEY = 'refresh_token';
 
-  private usuarioActual = new BehaviorSubject<Usuario | null>(null);
+  private http = inject(HttpClient);
+  private router = inject(Router);
+  private modalService = inject(ModalService);
+  private notificationService = inject(NotificationService);
+
+  // Se restaura de forma SÍNCRONA para que los guards funcionen al recargar
+  private usuarioActual = new BehaviorSubject<Usuario | null>(
+    this.restaurarUsuario()
+  );
   public usuarioActual$ = this.usuarioActual.asObservable();
 
   private cargando = new BehaviorSubject<boolean>(false);
   public cargando$ = this.cargando.asObservable();
-  private http = inject(HttpClient);
-  private router = inject(Router);
+
+  /** Refresh en curso, compartido por todas las peticiones que reciban 401 */
+  private refresh$: Observable<string> | null = null;
 
   constructor() {
-    this.verificarSesionGuardada();
+    // Si se cierra sesión en otra pestaña, reflejarlo aquí
+    window.addEventListener('storage', (event) => {
+      if (event.key === this.TOKEN_KEY && event.newValue === null) {
+        this.usuarioActual.next(null);
+      }
+    });
   }
 
-  private verificarSesionGuardada(): void {
-    const token = this.obtenerToken();
-    const userData = this.obtenerDatosUsuario();
-
-    if (token && userData) {
-      this.verificarToken(token).subscribe({
-        next: (valido) => {
-          if (valido) {
-            this.usuarioActual.next(userData);
-          } else {
-            this.cerrarSesion();
-          }
-        },
-        error: () => this.cerrarSesion(),
-      });
-    }
+  /**
+   * Valida en segundo plano la sesión restaurada (se llama desde
+   * provideAppInitializer). Si el access token expiró, el interceptor lo
+   * refresca; si la sesión ya no es válida, se limpia.
+   */
+  validarSesionGuardada(): void {
+    if (!this.usuarioActual.value) return;
+    this.obtenerPerfil().subscribe({ error: () => undefined });
   }
+
+  // ==========================================
+  // LOGIN / REGISTRO / SESIÓN
+  // ==========================================
 
   registrar(datos: RegistroCredenciales): Observable<RespuestaAuth> {
-    this.cargando.next(true);
-    return this.http
-      .post<RespuestaAuth>(`${this.API_URL}/registro`, datos)
-      .pipe(
-        tap((respuesta) => {
-          if (respuesta.token && respuesta.usuario) {
-            this.guardarSesion(respuesta.token, respuesta.usuario);
-            this.usuarioActual.next(respuesta.usuario);
-          }
-        }),
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
+    return this.conCargando(
+      this.http
+        .post<RespuestaAuth>(`${this.API_URL}/registro`, datos, sinAuth())
+        .pipe(tap((r) => this.guardarSesionSiCompleta(r)))
+    );
   }
 
   login(credenciales: LoginCredenciales): Observable<RespuestaAuth> {
-    this.cargando.next(true);
-    return this.http
-      .post<RespuestaAuth>(`${this.API_URL}/login`, credenciales)
-      .pipe(
-        tap((respuesta) => {
-          if (respuesta.token && respuesta.usuario) {
-            this.guardarSesion(respuesta.token, respuesta.usuario);
-            if (respuesta.refreshToken) {
-              this.guardarRefreshToken(respuesta.refreshToken);
-            }
-            this.usuarioActual.next(respuesta.usuario);
-          }
-        }),
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
+    return this.conCargando(
+      this.http
+        .post<RespuestaAuth>(`${this.API_URL}/login`, credenciales, sinAuth())
+        .pipe(tap((r) => this.guardarSesionSiCompleta(r)))
+    );
   }
 
   /**
-   * Verifica el email del usuario mediante token
-   * @param token Token de verificación enviado por email
+   * Canjea el código de un solo uso que el backend envía tras verificar el
+   * email por una sesión completa (access + refresh token).
    */
-  verificarEmail(token: string): Observable<VerificacionConLoginResponse> {
-    this.cargando.next(true);
-    return this.http
-      .get<VerificacionConLoginResponse>(
-        `${this.API_URL}/verificar-email/${token}`
+  canjearCodigoVerificacion(codigo: string): Observable<RespuestaSesion> {
+    return this.conCargando(
+      this.http
+        .post<RespuestaSesion>(
+          `${this.API_URL}/canjear-codigo`,
+          { codigo },
+          sinAuth()
+        )
+        .pipe(tap((r) => this.guardarSesion(r)))
+    );
+  }
+
+  /** Cierre de sesión voluntario: revoca el refresh token en el servidor. */
+  cerrarSesion(): void {
+    const refreshToken = localStorage.getItem(this.REFRESH_TOKEN_KEY);
+    if (refreshToken) {
+      this.http
+        .post(`${this.API_URL}/logout`, { refreshToken }, sinAuth())
+        .subscribe({ error: () => undefined });
+    }
+    this.limpiarSesion();
+    this.router.navigate(['/']);
+  }
+
+  /** La sesión caducó o fue revocada: avisar y pedir login de nuevo. */
+  expirarSesion(): void {
+    if (!this.usuarioActual.value && !this.obtenerToken()) return;
+    this.limpiarSesion();
+    this.notificationService.warning(
+      'Tu sesión expiró. Inicia sesión de nuevo.'
+    );
+    this.router.navigate(['/']);
+    this.modalService.abrirLoginModal();
+  }
+
+  /**
+   * Obtiene un access token nuevo. Si varias peticiones lo piden a la vez,
+   * todas comparten la misma llamada al servidor.
+   */
+  refrescarToken(): Observable<string> {
+    if (this.refresh$) return this.refresh$;
+
+    const refreshToken = localStorage.getItem(this.REFRESH_TOKEN_KEY);
+    if (!refreshToken) {
+      return throwError(() => new Error('No hay refresh token'));
+    }
+
+    this.refresh$ = this.http
+      .post<RespuestaSesion>(
+        `${this.API_URL}/refresh-token`,
+        { refreshToken },
+        sinAuth()
       )
       .pipe(
-        tap((respuesta) => {
-          if (respuesta.token && respuesta.usuario) {
-            this.guardarSesion(respuesta.token, respuesta.usuario);
-            if (respuesta.refreshToken) {
-              this.guardarRefreshToken(respuesta.refreshToken);
-            }
-            this.usuarioActual.next(respuesta.usuario);
-          }
-        }),
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
+        tap((r) => this.guardarSesion(r)),
+        map((r) => r.token),
+        finalize(() => (this.refresh$ = null)),
+        shareReplay(1)
       );
+
+    return this.refresh$;
   }
 
-  /**
-   * Reenvía el email de verificación
-   * @param email Email del usuario
-   */
+  tieneRefreshToken(): boolean {
+    return !!localStorage.getItem(this.REFRESH_TOKEN_KEY);
+  }
+
+  // ==========================================
+  // EMAIL Y CONTRASEÑA
+  // ==========================================
+
+  verificarEmail(token: string): Observable<VerificacionConLoginResponse> {
+    return this.conCargando(
+      this.http
+        .get<VerificacionConLoginResponse>(
+          `${this.API_URL}/verificar-email/${token}`,
+          sinAuth()
+        )
+        .pipe(tap((r) => this.guardarSesionSiCompleta(r)))
+    );
+  }
+
   reenviarVerificacion(email: string): Observable<RespuestaReenvio> {
-    this.cargando.next(true);
-    return this.http
-      .post<RespuestaReenvio>(`${this.API_URL}/reenviar-verificacion`, {
-        email,
-      })
-      .pipe(
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
+    return this.conCargando(
+      this.http.post<RespuestaReenvio>(
+        `${this.API_URL}/reenviar-verificacion`,
+        { email },
+        sinAuth()
+      )
+    );
   }
 
-  /**
-   * Solicita el reset de contraseña
-   * @param datos Objeto con el email del usuario
-   */
   solicitarResetPassword(
     datos: SolicitudResetPassword
   ): Observable<RespuestaSolicitudReset> {
-    this.cargando.next(true);
-    return this.http
-      .post<RespuestaSolicitudReset>(
+    return this.conCargando(
+      this.http.post<RespuestaSolicitudReset>(
         `${this.API_URL}/solicitar-reset-password`,
-        datos
+        datos,
+        sinAuth()
       )
-      .pipe(
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
+    );
   }
 
-  /**
-   * Verifica si el token de reset es válido
-   * @param token Token de reset de contraseña
-   */
   verificarTokenReset(token: string): Observable<RespuestaVerificacionToken> {
-    this.cargando.next(true);
-    return this.http
-      .get<RespuestaVerificacionToken>(
-        `${this.API_URL}/verificar-token-reset/${token}`
+    return this.conCargando(
+      this.http.get<RespuestaVerificacionToken>(
+        `${this.API_URL}/verificar-token-reset/${token}`,
+        sinAuth()
       )
-      .pipe(
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
+    );
   }
 
-  /**
-   * Resetea la contraseña del usuario
-   * @param token Token de reset
-   * @param datos Objeto con la nueva contraseña
-   */
   resetPassword(
     token: string,
     datos: DatosResetPassword
   ): Observable<RespuestaResetPassword> {
-    this.cargando.next(true);
-    return this.http
-      .post<RespuestaResetPassword>(
+    return this.conCargando(
+      this.http.post<RespuestaResetPassword>(
         `${this.API_URL}/reset-password/${token}`,
+        datos,
+        sinAuth()
+      )
+    );
+  }
+
+  // ==========================================
+  // PERFIL
+  // ==========================================
+
+  obtenerPerfil(): Observable<PerfilResponse> {
+    return this.http.get<PerfilResponse>(`${this.API_URL}/perfil`).pipe(
+      tap((perfil) => {
+        const actual = this.usuarioActual.value;
+        if (!actual) return;
+
+        this.actualizarUsuario({
+          ...actual,
+          id: perfil._id,
+          name: perfil.name,
+          email: perfil.email,
+          role: perfil.role,
+        });
+      })
+    );
+  }
+
+  /** Actualiza el perfil (el backend expone PATCH /auth/perfil). */
+  actualizarPerfil(
+    datos: Partial<Usuario>
+  ): Observable<{ message: string; usuario: Usuario }> {
+    return this.http
+      .patch<{ message: string; usuario: Usuario }>(
+        `${this.API_URL}/perfil`,
         datos
       )
       .pipe(
-        catchError((error) => {
-          this.cargando.next(false);
-          return throwError(() => error);
-        }),
-        tap(() => this.cargando.next(false))
-      );
-  }
-
-  cerrarSesion(): void {
-    localStorage.removeItem(this.TOKEN_KEY);
-    localStorage.removeItem(this.USER_KEY);
-    localStorage.removeItem(this.REFRESH_TOKEN_KEY);
-    this.usuarioActual.next(null);
-    this.router.navigate(['/inicio']);
-  }
-
-  obtenerPerfil(): Observable<PerfilResponse> {
-    const headers = this.obtenerHeaders();
-    return this.http
-      .get<PerfilResponse>(`${this.API_URL}/auth/perfil`, { headers })
-      .pipe(
-        tap((perfil) => {
-          const usuarioActual = this.usuarioActual.value;
-          if (!usuarioActual) return;
-
-          const usuarioActualizado: Usuario = {
-            id: perfil._id,
-            name: perfil.name,
-            email: perfil.email,
-            role: perfil.role,
-            token: usuarioActual.token,
-          };
-
-          this.usuarioActual.next(usuarioActualizado);
-          this.guardarDatosUsuario(usuarioActualizado);
-        }),
-        catchError((error) => {
-          if (error.status === 401) this.cerrarSesion();
-          return throwError(() => error);
-        })
-      );
-  }
-
-  /**
-   * Actualiza el perfil del usuario
-   * @param datos Datos del perfil a actualizar (name, phone, bio, avatar)
-   */
-  actualizarPerfil(datos: Partial<Usuario>): Observable<{ message: string; usuario: Usuario }> {
-    const headers = this.obtenerHeaders();
-    return this.http
-      .put<{ message: string; usuario: Usuario }>(`${this.API_URL}/perfil`, datos, { headers })
-      .pipe(
         tap((respuesta) => {
-          const usuarioActual = this.usuarioActual.value;
-          if (!usuarioActual) return;
+          const actual = this.usuarioActual.value;
+          if (!actual) return;
 
-          // Actualizar el usuario con los nuevos datos
-          const usuarioActualizado: Usuario = {
-            ...usuarioActual,
+          this.actualizarUsuario({
+            ...actual,
             name: respuesta.usuario.name,
             phone: respuesta.usuario.phone,
             bio: respuesta.usuario.bio,
             avatar: respuesta.usuario.avatar,
-          };
-
-          this.usuarioActual.next(usuarioActualizado);
-          this.guardarDatosUsuario(usuarioActualizado);
-        }),
-        catchError((error) => {
-          if (error.status === 401) this.cerrarSesion();
-          return throwError(() => error);
+          });
         })
       );
   }
 
-  verificarToken(token: string): Observable<boolean> {
-    const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
-    return this.http.get(`${this.API_URL}/perfil`, { headers }).pipe(
-      map(() => true),
-      catchError(() => of(false))
-    );
-  }
+  // ==========================================
+  // ADMINISTRACIÓN
+  // ==========================================
 
   crearUsuarioAdmin(datos: {
     name: string;
@@ -296,30 +286,18 @@ export class AuthService {
     password: string;
     role: UserRole;
   }): Observable<CrearAdminResponse> {
-    const headers = this.obtenerHeaders();
-    return this.http
-      .post<CrearAdminResponse>(`${this.ADMIN_URL}/users`, datos, {
-        headers,
-      })
-      .pipe(
-        catchError((error) => {
-          return throwError(() => error);
-        })
-      );
+    return this.http.post<CrearAdminResponse>(`${this.ADMIN_URL}/users`, datos);
   }
 
   obtenerUsuarios(): Observable<{ usuarios: UsuarioLista[] }> {
-    const headers = this.obtenerHeaders();
-    return this.http
-      .get<{ usuarios: UsuarioLista[] }>(`${this.ADMIN_URL}/users`, {
-        headers,
-      })
-      .pipe(
-        catchError((error) => {
-          return throwError(() => error);
-        })
-      );
+    return this.http.get<{ usuarios: UsuarioLista[] }>(
+      `${this.ADMIN_URL}/users`
+    );
   }
+
+  // ==========================================
+  // ESTADO
+  // ==========================================
 
   estaAutenticado(): boolean {
     return !!this.obtenerToken() && !!this.usuarioActual.value;
@@ -338,38 +316,77 @@ export class AuthService {
     return this.usuarioActual.value;
   }
 
-  private guardarSesion(token: string, usuario: Usuario): void {
-    localStorage.setItem(this.TOKEN_KEY, token);
-    this.guardarDatosUsuario(usuario);
-  }
-
-  private guardarDatosUsuario(usuario: Usuario): void {
-    localStorage.setItem(this.USER_KEY, JSON.stringify(usuario));
-  }
-
-  /**
-   * Public method to handle email verification with auto-login
-   * @param token - The authentication token from email verification
-   * @param usuario - The user data to store
-   */
-  guardarSesionDesdeVerificacion(token: string, usuario: Usuario): void {
-    this.guardarSesion(token, usuario);
-    this.usuarioActual.next(usuario);
-  }
-
-  /**
-   * Updates the authentication token after refresh
-   * @param token - The new authentication token
-   */
-  actualizarToken(token: string): void {
-    localStorage.setItem(this.TOKEN_KEY, token);
-  }
-
   obtenerToken(): string | null {
     return localStorage.getItem(this.TOKEN_KEY);
   }
 
-  private obtenerDatosUsuario(): Usuario | null {
+  /** @deprecated Usa canjearCodigoVerificacion(). Se mantiene por compatibilidad. */
+  guardarSesionDesdeVerificacion(token: string, usuario: Usuario): void {
+    localStorage.setItem(this.TOKEN_KEY, token);
+    this.actualizarUsuario(usuario);
+  }
+
+  actualizarToken(token: string): void {
+    localStorage.setItem(this.TOKEN_KEY, token);
+  }
+
+  // ==========================================
+  // PRIVADOS
+  // ==========================================
+
+  private conCargando<T>(obs: Observable<T>): Observable<T> {
+    this.cargando.next(true);
+    return obs.pipe(finalize(() => this.cargando.next(false)));
+  }
+
+  private guardarSesionSiCompleta(r: {
+    token?: string;
+    refreshToken?: string;
+    usuario?: Usuario;
+  }): void {
+    if (r.token && r.usuario) {
+      this.guardarSesion({
+        token: r.token,
+        refreshToken: r.refreshToken,
+        usuario: r.usuario,
+      });
+    }
+  }
+
+  private guardarSesion(sesion: {
+    token: string;
+    refreshToken?: string;
+    usuario: Usuario;
+  }): void {
+    localStorage.setItem(this.TOKEN_KEY, sesion.token);
+    if (sesion.refreshToken) {
+      localStorage.setItem(this.REFRESH_TOKEN_KEY, sesion.refreshToken);
+    }
+    // Conserva datos locales (avatar, bio…) si es el mismo usuario
+    const actual = this.usuarioActual.value;
+    this.actualizarUsuario(
+      actual && actual.id === sesion.usuario.id
+        ? { ...actual, ...sesion.usuario }
+        : sesion.usuario
+    );
+  }
+
+  private actualizarUsuario(usuario: Usuario): void {
+    localStorage.setItem(this.USER_KEY, JSON.stringify(usuario));
+    this.usuarioActual.next(usuario);
+  }
+
+  private limpiarSesion(): void {
+    localStorage.removeItem(this.TOKEN_KEY);
+    localStorage.removeItem(this.USER_KEY);
+    localStorage.removeItem(this.REFRESH_TOKEN_KEY);
+    this.refresh$ = null;
+    this.usuarioActual.next(null);
+  }
+
+  private restaurarUsuario(): Usuario | null {
+    if (!localStorage.getItem(this.TOKEN_KEY)) return null;
+
     const userData = localStorage.getItem(this.USER_KEY);
     if (!userData) return null;
 
@@ -379,46 +396,14 @@ export class AuthService {
         typeof parsed === 'object' &&
         parsed !== null &&
         parsed.id &&
-        parsed.email
+        parsed.email &&
+        parsed.role
       ) {
         return parsed as Usuario;
       }
-    } catch (e) {
+    } catch {
       return null;
     }
     return null;
-  }
-
-  private obtenerHeaders(): HttpHeaders {
-    const token = this.obtenerToken();
-    return new HttpHeaders({
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    });
-  }
-
-  refrescarToken(): Observable<{ token: string }> {
-    const refreshToken = localStorage.getItem(this.REFRESH_TOKEN_KEY);
-
-    if (!refreshToken) {
-      this.cerrarSesion();
-      return throwError(() => new Error('No refresh token'));
-    }
-
-    return this.http
-      .post<{ token: string }>(`${this.API_URL}/auth/refresh-token`, {
-        refreshToken,
-      })
-      .pipe(
-        tap((respuesta) => {
-          if (respuesta.token) {
-            localStorage.setItem(this.TOKEN_KEY, respuesta.token);
-          }
-        })
-      );
-  }
-
-  private guardarRefreshToken(refreshToken: string): void {
-    localStorage.setItem(this.REFRESH_TOKEN_KEY, refreshToken);
   }
 }

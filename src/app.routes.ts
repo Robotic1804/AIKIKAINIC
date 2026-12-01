@@ -31,12 +31,18 @@ export const routes: Routes = [
     title: 'Cambiar Contraseña Obligatorio',
   },
   {
-    path: 'email-verificado',
+    // El backend redirige aquí tras verificar el email
+    path: 'auth/email-verificado',
     loadComponent: () =>
       import(
         './app/features/auth/email-verificado/email-verificado.component'
       ).then((m) => m.EmailVerificadoComponent),
     title: 'Email Verificado',
+  },
+  {
+    path: 'email-verificado',
+    redirectTo: 'auth/email-verificado',
+    pathMatch: 'full',
   },
 
   // ==========================================

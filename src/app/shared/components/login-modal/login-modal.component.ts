@@ -3,7 +3,7 @@ import {
   inject,
   effect,
   signal,
-  OnInit,
+  HostListener,
   ViewChild,
   ElementRef,
 } from '@angular/core';
@@ -51,7 +51,7 @@ interface DatosLogin {
   templateUrl: './login-modal.component.html',
   styleUrls: ['./login-modal.component.css'],
 })
-export class LoginModalComponent implements OnInit {
+export class LoginModalComponent {
   // Services
   private imageService = inject(ImageService);
 
@@ -122,16 +122,12 @@ export class LoginModalComponent implements OnInit {
     });
   }
 
-  ngOnInit(): void {
-    // Si ya está autenticado, no mostrar el modal
-    if (this.authService.estaAutenticado()) {
-      this.router.navigate(['/dashboard']); // Ajusta la ruta según tu aplicación
+  // Angular quita el listener automáticamente al destruir el componente
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.visible()) {
+      this.cerrar();
     }
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && this.visible()) {
-        this.cerrar();
-      }
-    });
   }
 
   inicializarFormularios(): void {
