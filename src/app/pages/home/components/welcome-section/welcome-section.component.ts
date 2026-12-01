@@ -1,5 +1,4 @@
-import { Component, signal } from '@angular/core';
-
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 
 @Component({
   selector: 'app-welcome-section',
@@ -20,12 +19,11 @@ export class WelcomeSectionComponent {
   ];
 
   constructor() {
-    this.startTextRotation();
-  }
-
-  private startTextRotation() {
-    setInterval(() => {
+    const intervalId = setInterval(() => {
       this.currentTextIndex.update((i) => (i + 1) % this.rotatingTexts.length);
     }, 3000);
+
+    // Evita acumular intervalos cada vez que se visita la página
+    inject(DestroyRef).onDestroy(() => clearInterval(intervalId));
   }
 }

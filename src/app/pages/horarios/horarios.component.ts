@@ -233,8 +233,6 @@ export class HorariosComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (events) => {
-          console.log('🔄 [loadEvents] Total events loaded:', events.length);
-          console.log('🔄 [loadEvents] Events:', events);
           this.scheduleEvents = events;
         },
         error: () => {
@@ -325,7 +323,6 @@ export class HorariosComponent implements OnInit, OnDestroy {
 
   getEventsForDay(dayIndex: number): ScheduleEvent[] {
     const events = this.filteredEvents.filter((event) => event.dayOfWeek === dayIndex);
-    console.log(`📅 [getEventsForDay] Day ${dayIndex}: ${events.length} events`);
     return events;
   }
 
@@ -437,10 +434,7 @@ export class HorariosComponent implements OnInit, OnDestroy {
   }
 
   canEditEvent(event: ScheduleEvent): boolean {
-    console.log('🔵 [Component canEditEvent] Called for event:', event.title);
-    const result = this.horariosService.canEditEvent(event);
-    console.log('🔵 [Component canEditEvent] Result:', result);
-    return result;
+    return this.horariosService.canEditEvent(event);
   }
 
   openCreateEventModal(): void {
