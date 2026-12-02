@@ -414,7 +414,34 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${API_URL}/perfil`);
       expect(req.request.method).toBe('PATCH');
-      req.flush({ message: 'ok', usuario: { ...mockUsuario, name: 'Nuevo' } });
+      req.flush({ mensaje: 'ok', usuario: { ...mockUsuario, name: 'Nuevo' } });
+    });
+
+    it('should store the new session returned after a password change', () => {
+      service
+        .actualizarPerfil({ password: 'nueva123', currentPassword: 'vieja123' })
+        .subscribe();
+
+      httpMock.expectOne(`${API_URL}/perfil`).flush({
+        mensaje: 'ok',
+        usuario: mockUsuario,
+        token: 'access-nuevo',
+        refreshToken: 'refresh-nuevo',
+      });
+
+      expect(localStorage.setItem).toHaveBeenCalledWith('auth_token', 'access-nuevo');
+      expect(localStorage.setItem).toHaveBeenCalledWith('refresh_token', 'refresh-nuevo');
+    });
+
+    it('should not touch the tokens on a normal profile update', () => {
+      service.actualizarPerfil({ bio: 'Hola' }).subscribe();
+
+      httpMock
+        .expectOne(`${API_URL}/perfil`)
+        .flush({ mensaje: 'ok', usuario: { ...mockUsuario, bio: 'Hola' } });
+
+      expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', jasmine.anything());
+      expect(localStorage.setItem).not.toHaveBeenCalledWith('refresh_token', jasmine.anything());
     });
   });
 

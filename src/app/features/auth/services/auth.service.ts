@@ -11,7 +11,12 @@ import {
   UsuarioLista,
   CrearAdminResponse,
 } from '../models/user.model';
-import { RespuestaAuth, RespuestaSesion } from '../models/auth.response.model';
+import {
+  ActualizarPerfilDatos,
+  RespuestaActualizarPerfil,
+  RespuestaAuth,
+  RespuestaSesion,
+} from '../models/auth.response.model';
 import { LoginCredenciales } from '../models/login.request.model';
 import { RegistroCredenciales } from '../models/register-request-model';
 import {
@@ -251,17 +256,25 @@ export class AuthService {
     );
   }
 
-  /** Actualiza el perfil (el backend expone PATCH /auth/perfil). */
+  /**
+   * Actualiza el perfil (PATCH /auth/perfil). El email no se puede cambiar;
+   * cambiar la contraseña exige `currentPassword` y el backend devuelve una
+   * sesión nueva (las demás se cierran).
+   */
   actualizarPerfil(
-    datos: Partial<Usuario>
-  ): Observable<{ message: string; usuario: Usuario }> {
+    datos: ActualizarPerfilDatos
+  ): Observable<RespuestaActualizarPerfil> {
     return this.http
-      .patch<{ message: string; usuario: Usuario }>(
-        `${this.API_URL}/perfil`,
-        datos
-      )
+      .patch<RespuestaActualizarPerfil>(`${this.API_URL}/perfil`, datos)
       .pipe(
         tap((respuesta) => {
+          if (respuesta.token) {
+            localStorage.setItem(this.TOKEN_KEY, respuesta.token);
+          }
+          if (respuesta.refreshToken) {
+            localStorage.setItem(this.REFRESH_TOKEN_KEY, respuesta.refreshToken);
+          }
+
           const actual = this.usuarioActual.value;
           if (!actual) return;
 
@@ -270,7 +283,7 @@ export class AuthService {
             name: respuesta.usuario.name,
             phone: respuesta.usuario.phone,
             bio: respuesta.usuario.bio,
-            avatar: respuesta.usuario.avatar,
+            avatar: respuesta.usuario.avatar ?? undefined,
           });
         })
       );

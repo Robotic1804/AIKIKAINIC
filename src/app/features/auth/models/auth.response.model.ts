@@ -26,3 +26,23 @@ export interface RespuestaSesion {
   refreshToken: string;
   usuario: Usuario;
 }
+
+/** Cuerpo de PATCH /auth/perfil. `avatar: null` quita la foto. */
+export interface ActualizarPerfilDatos {
+  name?: string;
+  phone?: string;
+  bio?: string;
+  avatar?: { url: string; publicId?: string } | null;
+  password?: string;
+  currentPassword?: string;
+}
+
+/** Respuesta de PATCH /auth/perfil (token/refreshToken solo si cambió la contraseña) */
+export interface RespuestaActualizarPerfil {
+  mensaje: string;
+  usuario: Omit<Usuario, 'avatar'> & {
+    avatar?: { url: string; publicId?: string } | null;
+  };
+  token?: string;
+  refreshToken?: string;
+}
