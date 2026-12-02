@@ -287,7 +287,7 @@ export class LoginModalComponent {
       await firstValueFrom(this.authService.registrar(datosRegistro));
 
       this.mensajeExito.set(
-        '¡Registro exitoso! Por favor verifica tu email para activar tu cuenta.'
+        'Te enviamos un correo para continuar. Revisa tu bandeja de entrada (y la carpeta de spam).'
       );
       setTimeout(() => {
         this.modo.set('login');
@@ -316,7 +316,7 @@ export class LoginModalComponent {
       await firstValueFrom(this.authService.solicitarResetPassword({ email }));
 
       this.mensajeExito.set(
-        '¡Correo de recuperación enviado! Revisa tu bandeja de entrada.'
+        'Si el email está registrado, recibirás un correo con instrucciones. Revisa tu bandeja de entrada (y la carpeta de spam).'
       );
 
       setTimeout(() => {
