@@ -148,14 +148,6 @@ export const routes: Routes = [
     canActivate: [authGuard],
     title: 'Galería',
   },
-  {
-    path: 'aiki-face',
-    loadComponent: () =>
-      import('./app/pages/aiki-face/aiki-face.component').then(
-        (m) => m.AikiFaceComponent
-      ),
-    title: 'Aiki Face',
-  },
 
   // ==========================================
   // ÁREA DE USUARIOS (Protegida)
